@@ -2,17 +2,17 @@ import secrets
 import time
 from dataclasses import dataclass
 
-from sip_message import Message, address, name_uri, parameter
+from sip_message import Endpoint, Message, address, name_uri, parameter, split_host_port
 
 
 @dataclass
 class Transaction:
     request: Message
-    source: tuple[str, int]
+    source: Endpoint
     expires_at: float
     response: Message | None = None
     forwarded: Message | None = None
-    destination: tuple[str, int] | None = None
+    destination: Endpoint | None = None
     branch: str = ''
     next_send: float = 0
     interval: float = 0.5
@@ -21,8 +21,8 @@ class Transaction:
 @dataclass
 class CallRoute:
     call_id: str
-    caller: tuple[str, int]
-    callee: tuple[str, int]
+    caller: Endpoint
+    callee: Endpoint
     expires_at: float
 
 
@@ -30,6 +30,7 @@ class Proxy:
     def __init__(self, server, advertised):
         self.server = server
         self.advertised = advertised
+        self.advertised_host_port = split_host_port(advertised)
         self.transactions = {}
         self.branches = {}
         self.routes = {}
@@ -76,7 +77,10 @@ class Proxy:
             return None
         uri = name_uri(routes[0])
         user, _ = address(uri)
-        if uri.lower() != f'sip:{user}@{self.advertised};lr'.lower():
+        if not user or not uri.lower().endswith(';lr'):
+            return None
+        authority = uri[:-3].rsplit('@', 1)[-1]
+        if split_host_port(authority) != self.advertised_host_port:
             return None
         route = self.routes.get(user)
         if not route or route.call_id != request.get('Call-ID'):

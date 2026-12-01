@@ -1,11 +1,14 @@
 import re
 from dataclasses import dataclass
+from ipaddress import IPv6Address
 
 
 COMPACT = dict(v="via", f="from", t="to", i="call-id", m="contact",
                l="content-length", c="content-type", k="supported")
 TOKEN = r"[A-Za-z0-9.!%*_+`'~-]+"
 LIST_SEPARATOR = re.compile(r'"(?:\\.|[^"\\])*"|<[^>]*>|(,)')
+HOST_PORT = r'(\[[a-fA-F0-9:.]+\]|[a-zA-Z0-9.-]+)(?::([0-9]+))?'
+Endpoint = tuple[str, int] | tuple[str, int, int, int]
 
 
 def header_key(name):
@@ -34,12 +37,29 @@ def parameter(value, name):
     return match[1] if match else ''
 
 
+def normalize_host(host):
+    if ':' in host:
+        return str(IPv6Address(host.removeprefix('[').removesuffix(']')))
+    return host.lower()
+
+
+def host_port(host, port):
+    return f'[{host}]:{port}' if ':' in host else f'{host}:{port}'
+
+
+def split_host_port(value):
+    match = re.fullmatch(HOST_PORT, value)
+    if not match:
+        raise ValueError('invalid SIP host or port')
+    return normalize_host(match[1]), match[2]
+
+
 def address(uri):
-    """Parse the user and host from a SIP URI (IPv4/hostname profile)."""
-    match = re.fullmatch(r'sip:(?:([^\s@<>]+)@)?([a-z0-9.-]+)(?::([0-9]+))?(?:[;?][^\s<>]*)?', uri, re.I)
+    """Parse the user and host from a SIP URI."""
+    match = re.fullmatch(rf'sip:(?:([^\s@<>]+)@)?{HOST_PORT}(?:[;?][^\s<>]*)?', uri, re.I)
     if not match:
         raise ValueError('invalid SIP URI')
-    return match[1] or '', match[2].lower()
+    return match[1] or '', normalize_host(match[2])
 
 
 @dataclass

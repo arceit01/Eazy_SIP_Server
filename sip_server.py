@@ -5,16 +5,18 @@ import re
 import secrets
 import socket
 import time
+from ipaddress import ip_address
 from pathlib import Path
 
 from auth import DigestAuth
 from proxy import Proxy
 from registrar import Registrar
-from sip_message import Message, address, name_uri, parameter
+from sip_message import Message, address, host_port, name_uri, normalize_host, parameter, split_host_port
 
 
 LOG = logging.getLogger('sip')
-VERSION = 'v1.01'
+VERSION = 'v1.02'
+ADDRESS_FAMILIES = {'ipv4': socket.AF_INET, 'ipv6': socket.AF_INET6}
 ALLOW = 'REGISTER, OPTIONS, INVITE, ACK, CANCEL, BYE'
 REASONS = {100: 'Trying', 200: 'OK', 400: 'Bad Request', 401: 'Unauthorized',
            403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed',
@@ -41,11 +43,24 @@ def load_config(path):
 
     config = json.loads(path.read_text(encoding='utf-8'))
     server, auth, registrar, logs = (config[key] for key in ('server', 'auth', 'registrar', 'logging'))
+    server.setdefault('address_family', 'ipv4')
+    family = text(server, 'address_family')
+    if family not in ADDRESS_FAMILIES:
+        raise ValueError('address_family must be ipv4 or ipv6')
     for key in ('host', 'advertised_host', 'domain'):
-        if not re.fullmatch(r'[a-zA-Z0-9.-]+', text(server, key)):
-            raise ValueError(f'{key} must be an IPv4 address or hostname')
-    if server['advertised_host'] == '0.0.0.0':
-        raise ValueError('advertised_host must be reachable by clients')
+        value = text(server, key)
+        try:
+            literal = ip_address(value)
+        except ValueError:
+            if not re.fullmatch(r'[a-zA-Z0-9.-]+', value):
+                raise ValueError(f'{key} must be an unbracketed IP address or hostname') from None
+            continue  # Hostname; the listener resolves it in the selected family.
+        if '%' in value:
+            raise ValueError(f'{key} does not support IPv6 scope IDs')
+        if key != 'domain' and literal.version != int(family[-1]):
+            raise ValueError(f'{key} must match address_family {family}')
+        if key == 'advertised_host' and literal.is_unspecified:
+            raise ValueError('advertised_host must be reachable by clients')
     integer(server, 'port', 1, 65535)
     if server['transport'] != 'udp':
         raise ValueError('only UDP is supported')
@@ -78,14 +93,14 @@ class SipServer:
         self.config = config
         self.users = users
         server = config['server']
-        self.hosts = {server[key].lower() for key in ('domain', 'host', 'advertised_host')}
-        if '127.0.0.1' in self.hosts:
+        self.hosts = {normalize_host(server[key]) for key in ('domain', 'host', 'advertised_host')}
+        if self.hosts & {'127.0.0.1', '::1'}:
             self.hosts.add('localhost')
         account_expiries = {entry['username']: entry['expires_seconds'] for entry in config['users']
                             if 'expires_seconds' in entry}
         self.registrar = Registrar(config['registrar'], account_expiries)
         self.auth = DigestAuth(config['auth'], users) if config['auth']['enabled'] else None
-        self.proxy = Proxy(self, f"{server['advertised_host']}:{server['port']}")
+        self.proxy = Proxy(self, host_port(normalize_host(server['advertised_host']), server['port']))
 
     def local_host(self, host):
         return host in self.hosts
@@ -135,10 +150,12 @@ class SipServer:
         parts = sent_by.split()
         if len(parts) != 2 or parts[0].upper() != 'SIP/2.0/UDP':
             raise ValueError('invalid Via')
+        sent_host, _ = split_host_port(parts[1])
+        source_host = normalize_host(source[0])
         wants_rport = any(item.strip().lower() == 'rport' for item in params)
         params = [item for item in params if item.strip().split('=', 1)[0].lower() not in ('received', 'rport')]
-        if wants_rport or parts[1].split(':', 1)[0] != source[0]:
-            params.append(f'received={source[0]}')
+        if wants_rport or sent_host != source_host:
+            params.append(f'received={source_host}')
         if wants_rport:
             params.append(f'rport={source[1]}')
         vias[0] = ';'.join([sent_by, *params])
@@ -236,10 +253,13 @@ def main():
                         format='%(asctime)s %(levelname)s %(message)s')
     server = config['server']
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        family = ADDRESS_FAMILIES[server['address_family']]
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            if family == socket.AF_INET6:
+                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
             sock.bind((server['host'], server['port']))
-            LOG.info('SIP listening on udp://%s:%s (domain %s)',
-                     *sock.getsockname(), server['domain'])
+            host, port = sock.getsockname()[:2]
+            LOG.info('SIP listening on udp://%s (domain %s)', host_port(host, port), server['domain'])
             SipServer(sock, config, users).serve()
     except KeyboardInterrupt:
         LOG.info('SIP server stopped')

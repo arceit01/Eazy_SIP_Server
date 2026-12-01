@@ -1,5 +1,6 @@
 {
   "server": {
+    "address_family": "ipv4",
     "host": "127.0.0.1",
     "port": 5080,
     "transport": "udp",

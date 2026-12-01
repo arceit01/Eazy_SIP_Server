@@ -1,4 +1,4 @@
-# Python SIP Server v1.01
+# Python SIP Server v1.02
 
 使用 Python 3.10+ 標準函式庫執行，無需安裝第三方套件。從 `SIP` 資料夾啟動：
 
@@ -8,7 +8,7 @@ python3 sip_server.py
 
 預設讀取程式旁的 `config.json`。可用 `--config /path/to/config.json` 指定其他檔案；修改後需重啟。
 
-查看版號（輸出 `v1.01`）：
+查看版號（輸出 `v1.02`）：
 
 ```sh
 python3 sip_server.py --version
@@ -24,21 +24,37 @@ python3 sip_server.py --version
 
 若用戶端在其他 LAN 主機，把 `server.host` 和 `server.advertised_host` 改成伺服器的 LAN IP，將用戶端指向該 IP，並更換範例密碼。
 
-每個帳號保留一筆註冊；註冊與對話狀態都在記憶體中。REGISTER 和初始 INVITE 使用 MD5 Digest（`qop=auth`）。支援基本 IPv4 UDP 的 INVITE、ACK、CANCEL、BYE 代理；SDP 原樣轉送，RTP 音訊由用戶端直接傳送。適用於本機和 LAN 基本測試。
+每個帳號保留一筆註冊；註冊與對話狀態都在記憶體中。REGISTER 和初始 INVITE 使用 MD5 Digest（`qop=auth`）。支援 IPv4 或 IPv6 上的基本 UDP INVITE、ACK、CANCEL、BYE 代理；SDP 原樣轉送，RTP 音訊由用戶端直接傳送。適用於本機和 LAN 基本測試。
 
 ## `config.json` 設定說明
 
-表中的值來自隨附的 [`config.json`](config.json)。除 `users[].expires_seconds` 外，以下欄位皆須提供。時間設定的單位是秒，布林值請使用 JSON 的 `true` 或 `false`。
+表中的值來自隨附的 [`config.json`](config.json)。除 `server.address_family` 和 `users[].expires_seconds` 外，以下欄位皆須提供。時間設定的單位是秒，布林值請使用 JSON 的 `true` 或 `false`。
 
 ### `server`：監聽與 SIP 路由
 
 | 欄位 | 隨附值 | 說明 |
 | --- | --- | --- |
-| `host` | `"127.0.0.1"` | 綁定的 IPv4 位址或主機名稱。`127.0.0.1` 僅供本機連線；`0.0.0.0` 監聽所有 IPv4 介面。 |
+| `address_family` | `"ipv4"` | 選填，使用 `"ipv4"` 或 `"ipv6"`；省略時使用 IPv4。每個服務程序只監聽所選的位址族。 |
+| `host` | `"127.0.0.1"` | 綁定位址或主機名稱，須符合位址族。IPv4 用 `127.0.0.1` 供本機連線、`0.0.0.0` 監聽所有介面；IPv6 對應值為 `::1` 和 `::`。 |
 | `port` | `5080` | UDP 監聽埠，整數 `1`–`65535`。用戶端也要使用此埠。 |
 | `transport` | `"udp"` | 傳輸協定，目前只接受 `"udp"`。 |
-| `domain` | `"sip.local"` | 伺服器認得的本機 SIP 網域，例如 `sip:1001@sip.local`。`host` 和 `advertised_host` 也會被視為本機位址；其中之一為 `127.0.0.1` 時，也接受 `localhost`。 |
-| `advertised_host` | `"127.0.0.1"` | 伺服器寫入 SIP `Via` 和 `Record-Route` 的位址或主機名稱，須可由用戶端連線，不能設成 `0.0.0.0`。 |
+| `domain` | `"sip.local"` | 伺服器接受的本機 SIP 網域或位址。`host` 和 `advertised_host` 也會被視為本機位址；其中任一值為 `127.0.0.1` 或 `::1` 時，也接受 `localhost`。 |
+| `advertised_host` | `"127.0.0.1"` | 伺服器寫入 SIP `Via` 和 `Record-Route` 的位址或主機名稱，須可由用戶端連線且符合位址族，不能使用 `0.0.0.0` 或 `::`。 |
+
+IPv6 本機測試可將 `server` 區塊改為：
+
+```json
+{
+  "address_family": "ipv6",
+  "host": "::1",
+  "port": 5080,
+  "transport": "udp",
+  "domain": "sip.local",
+  "advertised_host": "::1"
+}
+```
+
+JSON 中的 IPv6 位址不加方括號，也不支援 `%介面名稱` 的 scope ID。SIP URI 和含埠的位址要加方括號，例如伺服器 `[::1]:5080`、撥號 URI `sip:1002@[::1]:5080`。若要讓 LAN 用戶端連線，可將 `host` 和 `advertised_host` 設為伺服器可達的 IPv6 位址；若 `host` 設為 `::`，`advertised_host` 仍須指定可達的位址。使用主機名稱時，須能解析到對應位址族的位址。
 
 ### `auth`：Digest 認證
 
@@ -83,6 +99,11 @@ python3 sip_server.py --version
 | `log_sip_messages` | `false` | 設為 `true` 時，以 `INFO` 等級記錄 SIP 收送方向、對端位址、訊息起始行與 `Call-ID`。要看到這些紀錄，`level` 須為 `INFO` 或 `DEBUG`。 |
 
 ## Changelog
+
+### v1.02
+
+- 新增 IPv6 UDP 支援，可透過 `server.address_family` 選擇 IPv4 或 IPv6。既有設定省略此欄位時仍使用 IPv4。
+- 支援 SIP URI、Via 與 Record-Route 的 IPv6 位址格式，並更新設定說明與範例。
 
 ### v1.01
 

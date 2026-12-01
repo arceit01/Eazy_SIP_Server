@@ -2,14 +2,14 @@ import math
 import time
 from dataclasses import dataclass
 
-from sip_message import address, name_uri, parameter
+from sip_message import Endpoint, address, name_uri, parameter
 
 
 @dataclass
 class Binding:
     contact: str
     uri: str
-    endpoint: tuple[str, int]
+    endpoint: Endpoint
     call_id: str
     cseq: int
     expires_at: float
