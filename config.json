@@ -1,0 +1,25 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 5080,
+    "transport": "udp",
+    "domain": "sip.local",
+    "advertised_host": "127.0.0.1"
+  },
+  "auth": {
+    "enabled": true,
+    "realm": "sip.local",
+    "nonce_ttl_seconds": 300
+  },
+  "users": [
+    {"username": "1001", "password": "secret1", "expires_seconds": 3600},
+    {"username": "1002", "password": "secret2"}
+  ],
+  "registrar": {
+    "default_expires": 3600,
+    "min_expires": 60,
+    "max_expires": 7200,
+    "cleanup_interval_seconds": 30
+  },
+  "logging": {"level": "INFO", "log_sip_messages": false}
+}
