@@ -41,8 +41,8 @@ class Registrar:
         if contacts:
             contact = contacts[0]
             wildcard = contact == '*'
-            default = self.account_expiries.get(user, self.default)
-            expires = parameter(contact, 'expires') or request.get('Expires', str(default))
+            limit = self.account_expiries.get(user, self.default)
+            expires = parameter(contact, 'expires') or request.get('Expires', str(limit))
             if not (expires.isascii() and expires.isdecimal() and len(expires) <= 10):
                 return 400, []
             expires = int(expires)
@@ -58,8 +58,10 @@ class Registrar:
             if current and current.call_id == call_id and cseq <= current.cseq:
                 return 500, []
             if expires:
+                granted = min(expires, limit, self.maximum)
                 self.bindings[user] = Binding(f'<{uri}>', uri, endpoint, call_id, cseq,
-                                              time.monotonic() + min(expires, self.maximum))
+                                              time.monotonic() + granted)
+                return 200, [('Contact', f'<{uri}>;expires={granted}')]
             elif current and (wildcard or current.uri == uri):
                 del self.bindings[user]
         binding = self.lookup(user)

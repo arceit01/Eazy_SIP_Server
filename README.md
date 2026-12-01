@@ -1,4 +1,4 @@
-# Python SIP Server v1.00
+# Python SIP Server v1.01
 
 使用 Python 3.10+ 標準函式庫執行，無需安裝第三方套件。從 `SIP` 資料夾啟動：
 
@@ -8,7 +8,7 @@ python3 sip_server.py
 
 預設讀取程式旁的 `config.json`。可用 `--config /path/to/config.json` 指定其他檔案；修改後需重啟。
 
-查看版號（輸出 `v1.00`）：
+查看版號（輸出 `v1.01`）：
 
 ```sh
 python3 sip_server.py --version
@@ -28,10 +28,23 @@ python3 sip_server.py --version
 
 ## 註冊有效時間（Expires）
 
-`config.json` 的 `registrar.default_expires` 設定全域預設秒數（目前為 `3600`）。如需為特定帳號設定不同的預設值，可在 `users` 的該筆資料加入 `expires_seconds`，例如：
+`config.json` 的 `registrar.default_expires` 設定全域預設值與上限（目前為 `3600` 秒）。如需覆寫特定帳號的預設值與上限，可在 `users` 的該筆資料設定 `expires_seconds`，例如：
 
 ```json
-{"username": "1001", "password": "secret1", "expires_seconds": 600}
+{"username": "1001", "password": "secret1", "expires_seconds": 360}
 ```
 
-用戶端指定有效時間時，優先使用 `Contact` 的 `expires`，其次是 `Expires` 標頭；兩者都沒指定時才採用帳號或全域預設。`min_expires`（目前 `60`）和 `max_expires`（目前 `7200`）限制可接受的時間：低於下限會回覆 `423` 與 `Min-Expires`，高於上限會縮短到上限。`0` 用於取消註冊。
+用戶端要求的時間優先取自 `Contact` 的 `expires`，其次是 `Expires` 標頭。伺服器取「用戶端要求、帳號或全域上限、`registrar.max_expires`」中的最小值，並在 `200 OK` 的 `Contact` 回傳核准時間。例如上限為 `360` 時，要求 `3600` 會回 `360`，要求 `120` 則回 `120`。用戶端未指定時，採用帳號或全域預設值。
+
+用戶端要求低於 `registrar.min_expires`（目前 `60` 秒）時，會回覆 `423` 與 `Min-Expires`；`0` 用於取消註冊。
+
+## Changelog
+
+### v1.01
+
+- 修正 REGISTER 有效時間：帳號的 `expires_seconds` 或全域的 `registrar.default_expires` 同時作為上限。若上限為 360 秒，即使用戶端要求 3600 秒，`200 OK` 的 `Contact` 也會回傳 `expires=360`。
+
+### v1.00
+
+- 初始版本：支援 UDP SIP 註冊、Digest 認證、OPTIONS 與基本呼叫代理。
+- 支援透過 `config.json` 設定帳號、連接埠及註冊有效時間，並可用 `--version` 查詢版號。

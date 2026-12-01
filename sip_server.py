@@ -14,7 +14,7 @@ from sip_message import Message, address, name_uri, parameter
 
 
 LOG = logging.getLogger('sip')
-VERSION = 'v1.00'
+VERSION = 'v1.01'
 ALLOW = 'REGISTER, OPTIONS, INVITE, ACK, CANCEL, BYE'
 REASONS = {100: 'Trying', 200: 'OK', 400: 'Bad Request', 401: 'Unauthorized',
            403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed',
